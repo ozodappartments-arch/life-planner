@@ -31,7 +31,7 @@ main{padding:0 clamp(16px,3vw,40px) 70px;max-width:1240px;width:100%}
 @media(max-width:899px){#app{display:block}main{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}#top{padding-top:calc(22px + env(safe-area-inset-top,0px))}
 #nav{position:fixed;z-index:5;inset:auto 8px calc(8px + env(safe-area-inset-bottom,0px)) 8px;top:auto;height:auto;flex-direction:row;padding:6px;gap:2px;overflow:visible;border-radius:22px;box-shadow:0 10px 30px #0a1a4a55}
 #nav b{display:none}#nav button{flex:1;flex-direction:column;justify-content:center;gap:1px;font-size:12px;padding:6px 0 4px;min-height:56px;border-radius:16px}#nav button[aria-current=page]::after{right:auto;top:-5px}#nav .x{display:none}#more{display:flex!important}
-#nav.open{flex-wrap:wrap}#nav.open button{flex:0 0 calc(20% - 2px)}#nav.open .x{display:flex}}
+body.kb #nav{display:none}#nav.open{flex-wrap:wrap}#nav.open button{flex:0 0 calc(20% - 2px)}#nav.open .x{display:flex}}
 </style>
 <div id="app"><nav id="nav" aria-label="Разделы"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></svg>Планер жизни</b></nav>
 <main><div id="top"><h1 id="ttl">Сегодня</h1><span id="save" role="status">Загружаю данные…</span></div><div id="view"></div></main></div>
@@ -100,25 +100,29 @@ function readLocal(){const o={};K.forEach(k=>o[k]={});try{for(let i=0;i<localSto
 function syncLocal(){try{const d=[];for(let i=0;i<localStorage.length;i++){const q=localStorage.key(i);if(q.startsWith('lp:'))d.push(q)}d.forEach(q=>localStorage.removeItem(q));K.forEach(k=>{for(const id in S[k])localStorage.setItem('lp:'+k+'-'+id,JSON.stringify(S[k][id]))})}catch{}}
 function local(){DB.mode='local';const o=readLocal();K.forEach(k=>S[k]=o[k]);st('Данные хранятся в этом браузере');DB.ready=true;render()}
 /* Telegram: CloudStorage бота, записи разложены по корзинам, корзина режется на части по 3000 знаков */
-let TG=null;const BK={task:96,entry:48,day:48,hm:24,rev:8,habit:4,goal:4,snap:4,wish:4,cfg:4},TGS={dirty:new Set(),parts:{},bad:new Set(),t:0,busy:0,again:0,fail:0};
+let TG=null;const BK={task:96,entry:48,day:48,hm:24,rev:8,habit:4,goal:4,snap:4,wish:4,cfg:4},TGS={dirty:new Set(),parts:{},base:{},bad:new Set(),t:0,busy:0,again:0,fail:0};
+const saveDirty=()=>{try{localStorage.setItem('lp-dirty',JSON.stringify([...TGS.dirty]))}catch{}},readDirty=()=>{try{return JSON.parse(localStorage.getItem('lp-dirty')||'[]')}catch{return[]}};
 const hsh=(s,n)=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h%n};
 const cs=(m,...a)=>new Promise((ok,no)=>{try{TG.CloudStorage[m](...a,(er,v)=>er?no(er):ok(v))}catch(x){no(x)}});
-function tgMark(key){const i=key.indexOf('-'),k=key.slice(0,i);if(!BK[k])return;TGS.dirty.add(k+'_'+hsh(key.slice(i+1),BK[k]));st('Сохраняю…');clearTimeout(TGS.t);TGS.t=setTimeout(tgFlush,350)}
+function tgMark(key){const i=key.indexOf('-'),k=key.slice(0,i);if(!BK[k])return;TGS.dirty.add(k+'_'+hsh(key.slice(i+1),BK[k]));saveDirty();st('Сохраняю…');clearTimeout(TGS.t);TGS.t=setTimeout(tgFlush,350)}
 async function tgFlush(){if(TGS.busy){TGS.again=1;return}TGS.busy=1;
- try{while(TGS.dirty.size){const b=[...TGS.dirty][0];TGS.dirty.delete(b);const[k,n]=b.split('_'),o={};for(const id in S[k])if(hsh(id,BK[k])===+n)o[id]=S[k][id];
+ try{while(TGS.dirty.size){const b=[...TGS.dirty][0];TGS.dirty.delete(b);const[k,n]=b.split('_'),ks=[...Array((TGS.parts[b]||0)+4).keys()].map(i=>b+'_'+i);let cur={};try{const v=await cs('getItems',ks),P=[];for(const x of ks){if(!v||!v[x])break;P.push(v[x])}if(P.length)cur=JSON.parse(P.join(''))}catch(x){if(x!=='parse'&&!(x instanceof SyntaxError)){TGS.dirty.add(b);throw x}}
+   const base=TGS.base[b]||new Set();for(const id in cur)if(!(id in S[k])&&!base.has(id)){S[k][id]=cur[id];TGS.merged=1;try{localStorage.setItem('lp:'+k+'-'+id,JSON.stringify(cur[id]))}catch{}}
+   const o={};for(const id in S[k])if(hsh(id,BK[k])===+n)o[id]=S[k][id];
    const s=Object.keys(o).length?JSON.stringify(o):'',P=[];for(let i=0;i<s.length;i+=3000)P.push(s.slice(i,i+3000));
-   try{for(let i=0;i<P.length;i++)await cs('setItem',b+'_'+i,P[i]);const old=TGS.parts[b]||0,rm=[];for(let i=P.length;i<old;i++)rm.push(b+'_'+i);if(rm.length)await cs('removeItems',rm);TGS.parts[b]=P.length;TGS.bad.delete(b)}catch(x){TGS.dirty.add(b);throw x}}
+   try{for(let i=0;i<P.length;i++)await cs('setItem',b+'_'+i,P[i]);const old=TGS.parts[b]||0,rm=[];for(let i=P.length;i<old;i++)rm.push(b+'_'+i);if(rm.length)await cs('removeItems',rm);TGS.parts[b]=P.length;TGS.base[b]=new Set(Object.keys(o));TGS.bad.delete(b);saveDirty()}catch(x){TGS.dirty.add(b);throw x}}
+  if(TGS.merged){TGS.merged=0;soft()}
   TGS.fail=0;st('Сохранено в Telegram')}
  catch(x){TGS.fail++;st('Нет связи, сохраню позже');setTimeout(tgFlush,Math.min(3e4,1500*TGS.fail));if(TGS.fail===3)toast('Telegram пока не принимает изменения. Они сохранены на телефоне и уйдут, как только появится связь.')}
  finally{TGS.busy=0;if(TGS.again){TGS.again=0;tgFlush()}}}
 async function tgLoad(){const keys=await cs('getKeys'),want=keys.filter(k=>/^[a-z]+_\d+_\d+$/.test(k)),got={};for(let i=0;i<want.length;i+=40)Object.assign(got,await cs('getItems',want.slice(i,i+40)));
  const by={},N={},bad=new Set();K.forEach(k=>N[k]={});want.forEach(k=>{const m=k.match(/^([a-z]+_\d+)_(\d+)$/);(by[m[1]]=by[m[1]]||[])[+m[2]]=got[k]??''});
- for(const b in by){TGS.parts[b]=by[b].length;const k=b.split('_')[0];if(!N[k])continue;try{const p=by[b];if(p.some(x=>x==null))throw 0;const o=JSON.parse(p.join(''));for(const id in o)N[k][id]=o[id]}catch{bad.add(b)}}
+ for(const b in by){TGS.parts[b]=by[b].length;const k=b.split('_')[0];if(!N[k])continue;try{const p=by[b];if(p.some(x=>x==null))throw 0;const o=JSON.parse(p.join(''));for(const id in o)N[k][id]=o[id];TGS.base[b]=new Set(Object.keys(o))}catch{bad.add(b)}}
  return{N,n:want.length,bad}}
 async function tgBoot(){DB.mode='tg';const loc=readLocal();
  const slow=setTimeout(()=>{if(!DB.ready)$('#view').innerHTML='<div class="emp"><h2>Достаю данные из Telegram</h2><p>Обычно это пара секунд. Если связь плохая, подожди немного.</p></div>'},2500);
  try{const{N,n,bad}=await tgLoad();
-  if(n){K.forEach(k=>S[k]=N[k]);bad.forEach(b=>{const[k,x]=b.split('_');for(const id in loc[k])if(hsh(id,BK[k])===+x)S[k][id]=loc[k][id];TGS.bad.add(b)});syncLocal();st('Сохранено в Telegram')}
+  if(n){K.forEach(k=>S[k]=N[k]);const dd=readDirty();dd.forEach(b=>{const[k,x]=b.split('_');if(!BK[k])return;for(const id in loc[k])if(hsh(id,BK[k])===+x)S[k][id]=loc[k][id];TGS.dirty.add(b)});if(dd.length)setTimeout(tgFlush,300);bad.forEach(b=>{const[k,x]=b.split('_');for(const id in loc[k])if(hsh(id,BK[k])===+x)S[k][id]=loc[k][id];TGS.bad.add(b)});syncLocal();st('Сохранено в Telegram')}
   else{K.forEach(k=>S[k]=loc[k]);let c=0;K.forEach(k=>Object.keys(S[k]).forEach(id=>{c++;tgMark(k+'-'+id)}));if(!c)st('Данные хранятся в Telegram')}}
  catch{K.forEach(k=>S[k]=loc[k]);st('Нет связи с Telegram, показываю копию с телефона')}
  clearTimeout(slow);DB.ready=true;render()}
@@ -313,9 +317,11 @@ function render(){if(!DB.ready)return;const keep={};$('#view').querySelectorAll(
  for(const k in keep){const i=document.getElementById(k);if(i)i.value=keep[k]}if(fid&&fid!=='cm')document.getElementById(fid)?.focus({preventScroll:true})}
 function go(v){if(!V[v])v='today';const ch=ui.v!==v;ui.v=v;$('#nav').classList.remove('open');render();if(ch)scrollTo(0,0);if(!TG&&location.hash.slice(1)!==v)location.hash=v}
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(v&&v!==ui.v)go(v)});
+function dlgFix(){const d=$('#dlg');if(!d.showModal){d.showModal=()=>{d.setAttribute('open','');d.style.cssText='position:fixed;inset:12px;margin:auto;z-index:30;height:fit-content'};d.close=()=>{d.removeAttribute('open');d.dispatchEvent(new Event('close'))}}return d}
+addEventListener('focusin',ev=>{if(/INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)&&ev.target.type!=='range'&&!ev.target.closest('dialog'))document.body.classList.add('kb')});addEventListener('focusout',()=>setTimeout(()=>{if(!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))document.body.classList.remove('kb')},120));
 let toT;function toast(m,b,f){const x=$('#toast');x.innerHTML=`<span></span>${b?'<button></button>':''}`;x.firstChild.textContent=m;if(b){x.lastChild.textContent=b;x.lastChild.onclick=()=>{x.hidden=true;f()}}x.hidden=false;clearTimeout(toT);toT=setTimeout(()=>x.hidden=true,b?7000:4000)}
 /* ---------- формы ---------- */
-function form(title,F,save,o={}){const d=$('#dlg'),w=F.find(f=>f.t==='wd');
+function form(title,F,save,o={}){const d=dlgFix(),w=F.find(f=>f.t==='wd');
  d.innerHTML=`<form novalidate><h2 id="dt">${e(title)}</h2>${F.map(f=>{const id='f-'+f.k,v=f.v??'';let c;
   if(f.t==='sel')c=`<select id="${id}" name="${f.k}">${f.o.map(([a,b])=>`<option value="${e(a)}" ${String(a)===String(v)?'selected':''}>${e(b)}</option>`).join('')}</select>`;
   else if(f.t==='area')c=`<textarea id="${id}" name="${f.k}" placeholder="${e(f.ph)}">${e(v)}</textarea>`;
@@ -346,7 +352,7 @@ function habForm(id){const h=id?S.habit[id]:{n:'',wd:[1,2,3,4,5,6,7],s:now()};fo
 const setA=a=>put('cfg','wheel',{a});
 function areaForm(id){const A=areas(),a=A.find(x=>x.id===id)||{n:'',v:0,t:0};form(id?'Сфера':'Новая сфера',[{k:'n',l:'Название',v:a.n,ph:'Например, друзья'},{k:'t',l:'Какой балл хочу, от 1 до 10',num:1,v:a.t||''},{k:'ds',l:'Как выглядит 10 из 10',t:'area',v:a.ds}],v=>{if(!v.n)return'Назови сферу.';if(!id&&A.length>=12)return'Больше 12 сфер на колесе не читаются.';const x={...a,...v,t:Math.max(0,Math.min(10,Math.round(v.t)))};setA(id?A.map(y=>y.id===id?x:y):[...A,{...x,id:uid()}])},id&&A.length>3?{del:()=>{setA(A.filter(x=>x.id!==id));toast('Сфера удалена','Вернуть',()=>{setA(A);render()})}}:{})}
 function score(id,v){setA(areas().map(a=>a.id===id?{...a,v}:a))}
-function done(id){const t=S.task[id];if(!t)return;if(t.done){put('task',id,{...t,done:''});return}put('task',id,{...t,done:now(),rep:''});if(t.rep){const b=t.d||now();let n=b;do{if(t.rep==='m'){const y=ymAdd(n.slice(0,7),1),dd=t.dm||+b.slice(8);n=y+'-'+p2(Math.min(dd,+eom(y).slice(8)))}else n=add(n,t.rep==='d'?1:7)}while(n<=now());put('task',uid(),{...t,d:n,done:'',...(t.rep==='m'?{dm:t.dm||+b.slice(8)}:{})});toast('Готово. Следующий раз: '+dl(n))}}
+function done(id){const t=S.task[id];if(!t)return;const{nx,rep0,...t0}=t;if(t.done){const x=nx&&S.task[nx],back=x&&!x.done;if(back)del('task',nx);put('task',id,{...t0,done:'',rep:back?rep0||'':t0.rep||''});return}const nid=t.rep?uid():'';put('task',id,{...t0,done:now(),rep:'',...(t.rep?{rep0:t.rep,nx:nid}:{})});if(t.rep){const b=t.d||now();let n=b;do{if(t.rep==='m'){const y=ymAdd(n.slice(0,7),1),dd=t.dm||+b.slice(8);n=y+'-'+p2(Math.min(dd,+eom(y).slice(8)))}else n=add(n,t.rep==='d'?1:7)}while(n<=now());put('task',nid,{...t0,d:n,done:'',...(t.rep==='m'?{dm:t.dm||+b.slice(8)}:{})});toast('Готово. Следующий раз: '+dl(n))}}
 const dump=()=>JSON.stringify({app:'life-planner',v:1,at:now(),data:S});
 /* ---------- действия ---------- */
 const A={go:b=>go(b.dataset.v),more:()=>$('#nav').classList.toggle('open'),task:b=>taskForm(b.dataset.id),tnew:b=>taskForm('',{q:+b.dataset.q}),tdone:b=>{const id=b.dataset.id;done(id);const on=!!S.task[id]?.done;if(on){burst(b);hap('ok')}else hap();render();if(on)$(`[data-a=tdone][data-id="${CSS.escape(id)}"]`)?.classList.add('pop')},tq:b=>{put('task',b.dataset.id,{...S.task[b.dataset.id],q:+b.dataset.q});render()},sdone:()=>{ui.done=!ui.done;render()},
@@ -361,7 +367,7 @@ const A={go:b=>go(b.dataset.v),more:()=>$('#nav').classList.toggle('open'),task:
  rt:b=>{ui.rt=b.dataset.v;ui.rd=now();render()},rnav:b=>{const n=+b.dataset.n;ui.rd=ui.rt==='d'?add(ui.rd,n):ui.rt==='w'?add(ui.rd,7*n):ymAdd(ui.rd.slice(0,7),n)+'-01';if(ui.rd>now())ui.rd=now();render()},
  wdone:b=>{const w=S.wish[b.dataset.id];put('wish',b.dataset.id,{...w,done:w.done?'':now()});render()},wdel:b=>{rm('wish',b.dataset.id,'Мечта удалена');render()},wgoal:b=>goalForm('',{n:S.wish[b.dataset.id].t,tp:'steps'}),
  ask:b=>ask(b.dataset.q),stop:()=>ctl?.abort(),cclr:()=>{del('cfg','chat');render()},cur:b=>{put('cfg','opt',{...cfg('opt',{}),cur:b.dataset.v});render()},
- exp:async()=>{try{const d=window.claude?.use&&await claude.use('downloads');if(d)await d.save({filename:'planner-'+now()+'.json',data:dump()});else A.cpy()}catch{toast('Файл не сохранён.')}},cpy:async()=>{try{await navigator.clipboard.writeText(dump());toast('Копия в буфере обмена.')}catch{const d=$('#dlg');d.innerHTML='<form method="dialog"><h2 id="dt">Копия планера</h2><p>Выдели весь текст и скопируй.</p><textarea readonly style="min-height:220px" id="dumpt"></textarea><button class="b p">Готово</button></form>';$('#dumpt').value=dump();if(!d.open)d.showModal();$('#dumpt').select();updBack()}},
+ exp:async()=>{try{const d=window.claude?.use&&await claude.use('downloads');if(d)await d.save({filename:'planner-'+now()+'.json',data:dump()});else A.cpy()}catch{toast('Файл не сохранён.')}},cpy:async()=>{try{await navigator.clipboard.writeText(dump());toast('Копия в буфере обмена.')}catch{const d=dlgFix();d.innerHTML='<form method="dialog"><h2 id="dt">Копия планера</h2><p>Выдели весь текст и скопируй.</p><textarea readonly style="min-height:220px" id="dumpt"></textarea><button class="b p">Готово</button></form>';$('#dumpt').value=dump();if(!d.open)d.showModal();$('#dumpt').select();updBack()}},
  impt:()=>{const v=$('#impt').value.trim();if(!v)return toast('Сначала вставь текст копии.');imp(v)}};
 function imp(s){try{const j=JSON.parse(s);if(j.app!=='life-planner')throw 0;let n=0;K.forEach(k=>Object.entries(j.data?.[k]||{}).forEach(([i,o])=>{if(/^[\w-]{1,80}$/.test(i)&&o&&typeof o==='object'){put(k,i,o);n++}}));render();toast('Загружено записей: '+n);hap('ok')}catch{toast('Это не похоже на копию планера. Скопируй её целиком.')}}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(b&&DB.ready){A[b.dataset.a](b);return}
@@ -375,8 +381,8 @@ document.addEventListener('dragstart',ev=>{const t=ev.target.closest?.('[data-dr
 document.addEventListener('dragover',ev=>{const z=ev.target.closest?.('[data-drop]');document.querySelectorAll('.over').forEach(x=>x!==z&&x.classList.remove('over'));if(z&&dg){ev.preventDefault();z.classList.add('over')}});
 document.addEventListener('drop',ev=>{const z=ev.target.closest?.('[data-drop]');if(z&&dg&&S.task[dg]){ev.preventDefault();put('task',dg,{...S.task[dg],q:+z.dataset.drop||0});dg='';render()}});document.addEventListener('dragend',()=>{dg='';document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'))});
 let last=now();setInterval(()=>{if(now()!==last){last=now();ui.cd=last;soft()}},3e4);
-const h0=location.hash.slice(1);if(V[h0])ui.v=h0;
+const h0=location.hash.slice(1),q0=new URLSearchParams(location.search).get('v');if(V[h0])ui.v=h0;else if(V[q0])ui.v=q0;
 boot();if(window.claude?.use&&!inTG())claude.use('sample').then(s=>{ai=s;if(s)$('#nc').hidden=false;if(ui.v==='coach')soft()}).catch(()=>{});
-window.__lp={plan,state,S,pd,TGS,hsh,BK};
+window.__lp={plan,state,S,pd,TGS,hsh,BK,put,done};
 }
 </script></body></html>
