@@ -1,0 +1,36 @@
+name: Напоминания планера
+
+# Время в UTC. Ташкент = UTC+5. GitHub иногда запускает с опозданием на 5–15 минут,
+# поэтому ставим чуть раньше: 02:50 UTC ≈ 7:50, 16:20 UTC ≈ 21:20 по Ташкенту.
+on:
+  schedule:
+    - cron: "50 2 * * *"
+    - cron: "20 16 * * *"
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "m — утро, e — вечер"
+        default: "m"
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Отправить напоминание
+        env:
+          TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT: "626569801"
+          KIND: ${{ github.event.inputs.kind }}
+          APP: "https://ozodappartments-arch.github.io/life-planner/"
+        run: |
+          if [ -z "$TOKEN" ]; then echo "Нет секрета BOT_TOKEN"; exit 1; fi
+          H=$(TZ=Asia/Tashkent date +%H)
+          if [ "$KIND" = "e" ] || { [ -z "$KIND" ] && [ "$H" -ge 12 ]; }; then
+            TEXT="🌙 Как прошёл день? Отметь, что сделано, и запиши победу дня."; VIEW=review; BTN="Подвести итог"
+          else
+            TEXT="☀️ Доброе утро! Какие три дела сегодня самые важные? Запиши их в планер."; VIEW=today; BTN="Спланировать день"
+          fi
+          BODY=$(jq -n --arg c "$CHAT" --arg t "$TEXT" --arg b "$BTN" --arg u "$APP?v=$VIEW" \
+            '{chat_id:$c,text:$t,reply_markup:{inline_keyboard:[[{text:$b,web_app:{url:$u}}]]}}')
+          curl -sf -X POST "https://api.telegram.org/bot$TOKEN/sendMessage" -H "Content-Type: application/json" -d "$BODY" > /dev/null
+          echo "Отправлено: $VIEW"
